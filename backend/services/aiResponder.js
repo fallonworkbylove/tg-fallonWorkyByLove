@@ -415,15 +415,31 @@ module.exports.FALLBACK_MODEL = FALLBACK_MODEL;
 let mediaClientDedicated = null;
 let mediaClientLogged = false;
 
+function resolveMediaApiKey(chatBaseUrl) {
+  const fallback = String(process.env.OPENAI_FALLBACK_KEY || '').trim();
+  if (fallback) return { apiKey: fallback, via: 'OPENAI_FALLBACK_KEY' };
+  const main = String(process.env.OPENAI_API_KEY || '').trim();
+  // Чат на OpenRouter, а ключ OpenAI (sk-proj / sk-…) — whisper/vision только на api.openai.com.
+  if (/openrouter\.ai/i.test(String(chatBaseUrl || '')) && main && !/^sk-or-/i.test(main)) {
+    return { apiKey: main, via: 'OPENAI_API_KEY→api.openai.com' };
+  }
+  return null;
+}
+
 function buildMediaClientDedicated() {
   // SDK подхватывает OPENAI_BASE_URL из env — на время сборки убираем OR URL,
   // иначе sk-proj улетает на openrouter.ai → 401.
   const savedBase = process.env.OPENAI_BASE_URL;
+  const pinBase =
+    String(process.env.OPENAI_FALLBACK_BASE_URL || '').trim() || 'https://api.openai.com/v1';
   try {
-    delete process.env.OPENAI_BASE_URL;
+    // Жёстко пиним openai.com, даже если в env снова openrouter.
+    process.env.OPENAI_BASE_URL = pinBase;
+    const resolved = resolveMediaApiKey(savedBase);
+    if (!resolved) return null;
     const opts = {
-      apiKey: process.env.OPENAI_FALLBACK_KEY,
-      baseURL: process.env.OPENAI_FALLBACK_BASE_URL || 'https://api.openai.com/v1',
+      apiKey: resolved.apiKey,
+      baseURL: pinBase,
     };
     const socks = firstSocks5FromEnv();
     if (socks) {
@@ -436,22 +452,19 @@ function buildMediaClientDedicated() {
     }
     if (!mediaClientLogged) {
       mediaClientLogged = true;
-      console.log(
-        `[openai] Голос/фото через OpenAI fallback (${opts.baseURL}).`,
-      );
+      console.log(`[openai] Голос/фото через OpenAI (${opts.baseURL}, ${resolved.via}).`);
     }
     return new OpenAI(opts);
   } finally {
     if (savedBase !== undefined) process.env.OPENAI_BASE_URL = savedBase;
+    else delete process.env.OPENAI_BASE_URL;
   }
 }
 
-/** 0pl: lazy media client — не залипает на null с boot. */
+/** 0pl/0t41: lazy media client — не слать sk-proj на OpenRouter. */
 function getMediaClient() {
-  if (process.env.OPENAI_FALLBACK_KEY) {
-    if (!mediaClientDedicated) mediaClientDedicated = buildMediaClientDedicated();
-    return mediaClientDedicated;
-  }
+  if (!mediaClientDedicated) mediaClientDedicated = buildMediaClientDedicated();
+  if (mediaClientDedicated) return mediaClientDedicated;
   return ensureOpenAiClient();
 }
 

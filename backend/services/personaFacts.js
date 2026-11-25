@@ -685,11 +685,76 @@ function groundReply(reply, userMessage, history, prompt) {
   // 8) Срок дороги: не «поезд Москва→юг за 4 часа».
   text = groundTravelDuration(text, card, user);
 
+  // 8b) Бред км/скорости («10 тыс км», «1600 км/ч»).
+  text = groundCrazyDistance(text, user, card);
+
+  // 8c) Не зеркалить его национальность/родню («папа тоже мордвин»).
+  text = groundFamilyMirror(text, user);
+
   // 9) Не соглашаться на выдуманный рейс/дату, которой нет в промпте
   // («Поезд завтра, ты же помнишь?» → «да, завтра уже в пути»).
   text = groundInventedTravelSchedule(text, user, card, prompt);
 
   return text;
+}
+
+/** «10.000 км за 6ч» / «1600 км в час» — свернуть в живое «далеко / хз км». */
+function groundCrazyDistance(text, userMessage, card) {
+  const t = String(text || '');
+  const u = bare(userMessage);
+  const aboutRoad =
+    /км|километр|скорост|ехать|дорог|далеко|сколько\s+час/i.test(u) ||
+    /км|километр|км\s*\/?\s*час|км\s+в\s+час/i.test(t);
+  if (!aboutRoad) return text;
+
+  const speed = t.match(/(\d{3,5})\s*км\s*(?:\/|\s+)?\s*(?:в\s+)?час/i);
+  if (speed && Number(speed[1]) >= 400) {
+    return [
+      'хах ну я в км не сильна) просто далеко)',
+      'хз точно) часов пять-шесть обычной дороги)',
+      card?.fromCity && card?.toCity
+        ? `далеко) из ${card.fromCity} в ${card.toCity} обычной дорогой)`
+        : 'далеко просто, без этих км)',
+    ][Math.floor(Math.random() * 3)];
+  }
+
+  const crazyKm =
+    /(?:\d[\d\s.]{0,6})\s*(?:тыс\.?|тысяч)\s*км|(?:^|[^\d])(?:[5-9]\d{3}|\d{5,})\s*км/i.test(t) ||
+    /тыс(?:яч)?\s*10|10[\s.]*000\s*км/i.test(t);
+  if (crazyKm) {
+    return [
+      'хз точно в км) далеко просто, часов 5-6)',
+      'в километрах не шарю) просто далековато)',
+      card?.fromCity && card?.toCity
+        ? `ну далеко) ${card.fromCity} → ${card.toCity}, не рядом)`
+        : 'далеко) без точных км)',
+    ][Math.floor(Math.random() * 3)];
+  }
+  return text;
+}
+
+/** Не копировать его «папа мордвин / мама белоруска» на себя. */
+function groundFamilyMirror(text, userMessage) {
+  const t = String(text || '');
+  const u = bare(userMessage);
+  const nationRe =
+    /(мордвин\w*|белорус\w*|украин\w*|татар\w*|армян\w*|евре\w*|казах\w*|грузин\w*|узбек\w*|чуваш\w*|башкир\w*)/i;
+  const his = u.match(nationRe);
+  if (!his) return text;
+  const stem = String(his[1] || '')
+    .toLowerCase()
+    .replace(/[аяуюыиеёо]$/i, '')
+    .slice(0, 5);
+  if (stem.length < 4) return text;
+  const claimsSame =
+    new RegExp(stem, 'i').test(t) &&
+    /(?:у\s+меня|мой|моя|тоже|также|совпаден|и\s+у\s+меня)/i.test(t);
+  if (!claimsSame) return text;
+  return [
+    'о как интересно)',
+    'ну у всех по-разному)',
+    'хех забавно) а ты сам откуда корнями?)',
+  ][Math.floor(Math.random() * 3)];
 }
 
 /**
@@ -780,6 +845,8 @@ module.exports = {
   buildTravelDurationHint,
   groundReply,
   groundTravelDuration,
+  groundCrazyDistance,
+  groundFamilyMirror,
   groundInventedTravelSchedule,
   trainHourBand,
   extractClaimedTravelHours,
