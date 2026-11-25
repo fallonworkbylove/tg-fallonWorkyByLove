@@ -549,9 +549,9 @@ function shouldTightenFilters(accountId) {
 const PHRASE_ALTS = [
   'хм ну да)',
   'ага, поняла)',
-  'короче ок)',
-  'хм ясно)',
+  'хех ок)',
   'ладно, я тут)',
+  'ну да)',
 ];
 
 /** #42/#43/#45/#92 postfilters */
@@ -595,6 +595,20 @@ function stripRepeatPonialaHah(reply, history, userMessage = '') {
   ) {
     const alts = ['ага, ясно)', 'хм ну да)', 'ладно, я тут)', 'хех ок)'];
     out = alts[Math.floor(Math.random() * alts.length)];
+  }
+  // Точный повтор последней своей фразы («ну ты сам такой)» ×2).
+  {
+    const lastAsst = recent.length ? String(recent[recent.length - 1] || '').trim() : '';
+    const cur = out.trim();
+    if (
+      lastAsst &&
+      cur &&
+      normalizePhrase(lastAsst) === normalizePhrase(cur) &&
+      normalizePhrase(cur).length >= 8
+    ) {
+      const alts = ['хех ок)', 'ну ладно)', 'ага)', 'о как)', 'ладно, я тут)'];
+      out = alts[Math.floor(Math.random() * alts.length)];
+    }
   }
   // «отвлеклась» — всегда режем (0mj): клише из hints + later_text.
   if (/отвлеклась/i.test(out)) {
@@ -689,7 +703,7 @@ function extractAskCue(u) {
 
 /** Голый кивок («ок)» / «поняла)») когда у него был вопрос / просьба. */
 const BARE_STUB_OUT_RE =
-  /^(?:ну\s+)?(?:да\s+)?(?:ок|окей|ага|угу|ладно|поняла?|ясно|кайф|ну да|хах ну да)\s*\)?\.?$/i;
+  /^(?:ну\s+|да\s+|короче\s+)?(?:ок|окей|ага|угу|ладно|поняла?|ясно|кайф|ну да|хах ну да|короче\s+ок)\s*\)?\.?$/i;
 
 const CY_END = '(?![а-яёa-z])';
 
@@ -755,6 +769,22 @@ function expandBareStubOnQuestion(reply, userMessage) {
       ])
     );
   }
+  // «Чем увлекаешься / занимаешься / а по длиннее?» — не «короче ок)».
+  if (
+    /увлека|занимаешь|хобби|чем\s+ещ[её]|а\s+что\s+(?:насч[её]т|на\s+счет)\s+тебя|по\s+длиннее|подлиннее|поподробнее|расскажи\s+(?:ещ[её]|подроб)/i.test(
+      u,
+    )
+  ) {
+    return (
+      tag +
+      pick([
+        'ну кино люблю, иногда сериалы)',
+        'хех ну кино да погулять)',
+        'да так — кино, иногда просто валяюсь с чаем)',
+        'кино в основном, иногда книги)',
+      ])
+    );
+  }
   if (/(?:привет|хай|здаров|добр)/i.test(u) && u.length < 60) {
     return tag + pick(['привет) как дела?', 'хай) ну рассказывай)', 'привет) че как?)']);
   }
@@ -762,8 +792,8 @@ function expandBareStubOnQuestion(reply, userMessage) {
     tag +
     pick([
       'хм ну смотря как считать)',
-      'короче да) а тебе как?',
       'ну в целом да) а тебе как?',
+      'хех ну да) а ты как?',
     ])
   );
 }
@@ -771,16 +801,44 @@ function expandBareStubOnQuestion(reply, userMessage) {
 /** #74 lighter: strip reask of known name/city if in history — hint-level mostly */
 function stripReaskEcho(reply, history) {
   // if reply is only a re-question of city/name already answered by user recently — soften
-  const out = String(reply || '');
-  if (!/(?:как\s+тебя\s+зовут|ты\s+откуда|из\s+какого\s+города)/i.test(out)) return out;
-  const users = (Array.isArray(history) ? history : [])
+  let out = String(reply || '');
+  if (/(?:как\s+тебя\s+зовут|ты\s+откуда|из\s+какого\s+города)/i.test(out)) {
+    const users = (Array.isArray(history) ? history : [])
+      .filter((m) => m && m.role === 'user')
+      .slice(-8)
+      .map((m) => String(m.content || ''));
+    const toldName = users.some((c) => /меня\s+зовут|я\s+[А-ЯA-Z][а-яa-z]{2,}/.test(c));
+    const toldCity = users.some((c) => /я\s+из\s+|живу\s+в\s+/.test(c));
+    if (toldName && /как\s+тебя\s+зовут/i.test(out)) return 'ага, помню как тебя)';
+    if (toldCity && /ты\s+откуда|из\s+какого\s+города/i.test(out)) return 'поняла, да)';
+  }
+  // Не просить у него интим / «ещё» фото после его медиа.
+  const bare = out.replace(/^\s*<<[^>\n]+>>\s*/, '').trim();
+  if (
+    /^(?:ещ[её]|ещ[её]\s+раз|ещ[её]\s+одн\w*)\s*[)!.]*$/i.test(bare) ||
+    /(?:скинь|покажи|сфоткай|дай|кинь).{0,28}(?:жоп|поп[уа]|сиськ|грудь|голую|нюд)/i.test(bare) ||
+    /^(?:жоп[уае]|попу)\s*[)!.]*$/i.test(bare) ||
+    /мне\s+сфоткай/i.test(bare)
+  ) {
+    const alts = ['ну ты)', 'хех ок)', 'мило)', 'о как)', 'ладно)'];
+    return alts[Math.floor(Math.random() * alts.length)];
+  }
+  const recentUser = (Array.isArray(history) ? history : [])
     .filter((m) => m && m.role === 'user')
-    .slice(-8)
+    .slice(-6)
     .map((m) => String(m.content || ''));
-  const toldName = users.some((c) => /меня\s+зовут|я\s+[А-ЯA-Z][а-яa-z]{2,}/.test(c));
-  const toldCity = users.some((c) => /я\s+из\s+|живу\s+в\s+/.test(c));
-  if (toldName && /как\s+тебя\s+зовут/i.test(out)) return 'ага, помню как тебя)';
-  if (toldCity && /ты\s+откуда|из\s+какого\s+города/i.test(out)) return 'поняла, да)';
+  const heSentMedia = recentUser.some((c) =>
+    /\[(?:фото|кружок|видео)\s+от\s+собеседника\]/i.test(c),
+  );
+  if (
+    heSentMedia &&
+    /(?:скинь|пришли|кинь|покажи|запиши|дай).{0,24}(?:фот|фото|круж|селфи)|а\s+есть\s+(?:фот|фото)|фотку\s+бы|ещ[её]\s+(?:фот|одн)/i.test(
+      bare,
+    )
+  ) {
+    const alts = ['мило)', 'ну ты)', 'о как)', 'хех ок)'];
+    return alts[Math.floor(Math.random() * alts.length)];
+  }
   return out;
 }
 

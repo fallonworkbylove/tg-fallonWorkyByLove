@@ -1,6 +1,7 @@
 /**
- * 0t5: взаимный обмен медиа.
- * Попросил фото/кружок → «хорошо скину, но сначала ты».
+ * 0t5 / 0t38 / 0t39: взаимный обмен медиа.
+ * Первая просьба фото/кружок → «хорошо скину, но сначала ты».
+ * Повтор / «есть ещё фото» без его медиа → «а не много)» (не «могу держи»).
  * Пока он не скинул — мы не шлём. Давит/агрессит → отказ «не собачка».
  */
 
@@ -10,7 +11,7 @@ const PEER_MEDIA_MARK_RE =
   /\[(?:фото|кружок|видео)\s+от\s+собеседника\]/i;
 
 const ASK_MEDIA_RE =
-  /(?:скинь|запиши|пришли|кинь|хочу|можешь|дай|ждёте?|жду).{0,48}(?:круж|видеосообщ|видео|видос|фот|селфи)|(?:кружок|видеосообщение|селфи|фотк\w*|фото).{0,24}(?:скинь|запиши|пришли|кинь|можешь|хочу)/i;
+  /(?:скинь|запиши|пришли|кинь|хочу|можешь|дай|давай|ждёте?|жду).{0,48}(?:круж|видеосообщ|видео|видос|фот|селфи)|(?:кружок|видеосообщение|селфи|фотк\w*|фото).{0,24}(?:скинь|запиши|пришли|кинь|можешь|хочу|давай)|(?:ну\s+)?давай\s+(?:уже\s+)?(?:фот|фото|круж|селфи)|(?:есть|имеется)\s+(?:ещ[её]\s+)?(?:фотк\w*|фото|круж|селфи)|ещ[её]\s+(?:одн\w*\s+)?(?:фотк\w*|фото|круж|селфи)|(?:можно|можешь)\s+(?:ещ[её]\s+)?(?:фотк\w*|фото|круж|селфи)|(?:фотк\w*|фото)\s+(?:ещ[её]|можно|есть)|ещ[её]\s+(?:есть\s+)?(?:фотк\w*|фото)/i;
 
 const AGGRESSIVE_RE =
   /(?:^|\s)(?:сука|блять|бля|нахуй|пошёл|пошел|иди\s+нахуй|ебан|тупая|дур[ае]|собак|приказ|быстро\s+(?:скинь|кинь)|(?:скинь|кинь|запиши)\s+уже|щас\s+же|немедленно|давай\s+уже|давай\s+быстрее|ну\s+же\s+(?:скинь|кинь)|хватит\s+(?: circ| circ)|не\s+выёб|не\s+выеб|выёбыв|выебыв|долго\s+(?:ждать|скидыва)|сколько\s+можно)/i;
@@ -34,9 +35,23 @@ const REFUSE_ALTS = [
   'не, так не работает — я не по приказу)',
 ];
 
+/** 0t38: уже сказали «сначала ты», он снова просит без своего файла. */
+const TOO_MUCH_ALTS = [
+  'а не много)',
+  'хех а не много ты хочешь)',
+  'ну капец, а не много?)',
+  'ты много хочешь — сначала своё кинь)',
+  'уже сказала: сначала ты, а не много)',
+  'неа, сначала ты — а не много)',
+];
+
 const HOLD_HINT =
   'МЕДИА-ОБМЕН: он просит фото/кружок. Пока он сам не скинул — НЕ шли медиа и НЕ пиши «щас кину» без условия. ' +
   'Скажи коротко в духе «хорошо скину, но сначала ты)». Без лекции.';
+
+const TOO_MUCH_HINT =
+  'МЕДИА-ОБМЕН: ты УЖЕ просила «сначала ты», он снова просит и сам ещё не скинул. ' +
+  'Ответь коротко «а не много)» / «ты много хочешь)». НЕ повторяй «сначала ты». Медиа НЕ шли.';
 
 const REFUSE_HINT =
   'МЕДИА-ОБМЕН: он давит/агрессит. Откажись: «ну тогда и я не скину, я же не собачка…». Медиа НЕ шли.';
@@ -127,6 +142,52 @@ function peerMediaInHistory(history, limit = 16) {
   return h.some((m) => m && m.role === 'user' && isPeerMediaText(m.content));
 }
 
+/** Мы уже сказали «сначала ты» в хвосте (fallback если статус в БД idle). */
+function botAskedYouFirst(history, limit = 14) {
+  const h = Array.isArray(history) ? history.slice(-limit) : [];
+  return h.some(
+    (m) =>
+      m &&
+      m.role === 'assistant' &&
+      /сначала\s+ты|сперва\s+ты|ты\s+перв|кину\s+после\s+тебя|обмен\s*[—\-–]\s*ты/i.test(
+        String(m.content || ''),
+      ),
+  );
+}
+
+function alreadySaidTooMuch(history, limit = 8) {
+  const h = Array.isArray(history) ? history.slice(-limit) : [];
+  return h.some(
+    (m) =>
+      m &&
+      m.role === 'assistant' &&
+      /а\s+не\s+много|много\s+хочешь|не\s+дофига/i.test(String(m.content || '')),
+  );
+}
+
+/** Мы уже слали ему медиа в хвосте (он просит «ещё» без своего). */
+function botSentMediaInHistory(history, limit = 24) {
+  const h = Array.isArray(history) ? history.slice(-limit) : [];
+  return h.some((m) => {
+    if (!m || m.role !== 'assistant') return false;
+    const c = String(m.content || '');
+    return (
+      /\[(?:фото|кружок|видео)(?:\s+[^\]]*)?\]/i.test(c) ||
+      /<<(PHOTO|CIRCLE|VIDEO)[^>]*>/i.test(c) ||
+      /(?:^|\s)держи\s*[).!]?\s*$/i.test(c.trim()) ||
+      /могу\)\s*держи/i.test(c)
+    );
+  });
+}
+
+/** «Есть ещё / ещё фото» — явный запрос ещё одного файла. */
+function isMoreMediaAsk(text) {
+  const t = String(text || '').replace(/\[[^\]]*\]/g, ' ');
+  return /ещ[её].{0,24}(?:фот|фото|круж|селфи)|(?:фот|фото|круж).{0,16}ещ[её]|есть\s+(?:ещ[её]\s+)?(?:фот|фото)/i.test(
+    t,
+  );
+}
+
 /**
  * Решить: слать ли медиа и что сказать.
  * @returns {Promise<{
@@ -203,7 +264,45 @@ async function evaluate(accountId, peerId, { history, userText }) {
     };
   }
 
-  // Просит медиа, а своего ещё не было → «сначала ты».
+  const alreadyWaiting =
+    status === 'waiting_him' || (!heSentRecent && botAskedYouFirst(history));
+  const sheAlreadyGave = !heSentRecent && botSentMediaInHistory(history);
+  const wantsMore = ask && (isMoreMediaAsk(text) || sheAlreadyGave || alreadyWaiting);
+
+  // Уже ждали / уже отдали / «ещё фото» без его файла → «а не много».
+  if ((alreadyWaiting || sheAlreadyGave) && !heSentRecent) {
+    if (status !== 'waiting_him' && ask) {
+      await setStatus(accountId, peerId, 'waiting_him', cur.kind || detectKind(text));
+    }
+    if (ask || wantsMore) {
+      return {
+        blockSend: true,
+        forceReply: pick(TOO_MUCH_ALTS),
+        hint: TOO_MUCH_HINT,
+        status: 'waiting_him',
+        reason: sheAlreadyGave
+          ? 'ask_more_after_give'
+          : alreadySaidTooMuch(history)
+            ? 'ask_again_too_much_repeat'
+            : 'ask_again_too_much',
+        fulfillNow: false,
+        fulfillKind: null,
+      };
+    }
+    if (alreadyWaiting) {
+      return {
+        blockSend: true,
+        forceReply: null,
+        hint: HOLD_HINT,
+        status: 'waiting_him',
+        reason: 'still_waiting',
+        fulfillNow: false,
+        fulfillKind: null,
+      };
+    }
+  }
+
+  // Первая просьба, своего ещё не было → «сначала ты» (один раз).
   if (ask && !heSentRecent) {
     await setStatus(accountId, peerId, 'waiting_him', detectKind(text));
     return {
@@ -212,19 +311,6 @@ async function evaluate(accountId, peerId, { history, userText }) {
       hint: HOLD_HINT,
       status: 'waiting_him',
       reason: 'you_first',
-      fulfillNow: false,
-      fulfillKind: null,
-    };
-  }
-
-  // Ждём его медиа (повтор без новой просьбы).
-  if (status === 'waiting_him' && !heSentRecent) {
-    return {
-      blockSend: true,
-      forceReply: ask ? pick(YOU_FIRST_ALTS) : null,
-      hint: HOLD_HINT,
-      status: 'waiting_him',
-      reason: 'still_waiting',
       fulfillNow: false,
       fulfillKind: null,
     };
@@ -270,12 +356,20 @@ function enforceReply(reply, decision) {
     .replace(/^\s*<<[^>\n]+>>\s*/g, '')
     .replace(/<<(?:PHOTO|VIDEO|CIRCLE|VOICE)[^>]*>>/gi, '')
     .trim();
-  if (!body) return pick(YOU_FIRST_ALTS);
-  // Уже есть «сначала ты» — ок.
-  if (/сначала\s+ты|сперва\s+ты|ты\s+перв/i.test(body)) return body;
-  // Обещает кинуть без условия — переписать.
-  if (/(?:скин|кину|пришлю|запишу|щас|сейчас)\w*/i.test(body) && !/сначала|сперва|после\s+тебя/i.test(body)) {
-    return pick(YOU_FIRST_ALTS);
+  const wantTooMuch = /ask_again_too_much|ask_more_after_give/i.test(String(decision.reason || ''));
+  if (!body) return wantTooMuch ? pick(TOO_MUCH_ALTS) : pick(YOU_FIRST_ALTS);
+  if (wantTooMuch) {
+    if (/а\s+не\s+много|много\s+хочешь/i.test(body)) return body;
+    return pick(TOO_MUCH_ALTS);
+  }
+  // Уже есть «сначала ты» / «а не много» — ок.
+  if (/сначала\s+ты|сперва\s+ты|ты\s+перв|а\s+не\s+много|много\s+хочешь/i.test(body)) return body;
+  // Обещает кинуть / «могу держи» без условия — переписать.
+  if (
+    /(?:скин|кину|пришлю|запишу|щас|сейчас|держи|могу\))\w*/i.test(body) &&
+    !/сначала|сперва|после\s+тебя|а\s+не\s+много/i.test(body)
+  ) {
+    return wantTooMuch ? pick(TOO_MUCH_ALTS) : pick(YOU_FIRST_ALTS);
   }
   return body;
 }
@@ -289,8 +383,12 @@ module.exports = {
   isMediaAsk,
   isAggressive,
   peerMediaInHistory,
+  botAskedYouFirst,
+  botSentMediaInHistory,
+  isMoreMediaAsk,
   YOU_FIRST_ALTS,
   REFUSE_ALTS,
+  TOO_MUCH_ALTS,
   ASK_MEDIA_RE,
   AGGRESSIVE_RE,
   PEER_MEDIA_MARK_RE,

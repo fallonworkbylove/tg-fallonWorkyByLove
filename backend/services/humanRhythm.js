@@ -164,7 +164,11 @@ function appendHonestMemoryRule(memoryHint) {
 }
 
 const RECALL_PROBE_RE =
-  /(?:ты\s+)?помн(?:ишь|иш)|не\s+помнишь|я\s+же\s+(?:тебе\s+)?говор|я\s+(?:же\s+)?рассказ|ты\s+забыл[а]?|напоминан/i;
+  /(?:ты\s+)?помн(?:ишь|иш)|не\s+помнишь|(?:^|[^а-яё])я\s+же\s+(?:тебе\s+)?говор|(?:^|[^а-яё])я\s+(?:же\s+)?(?:тебе\s+)?рассказ|ты\s+забыл[а]?|напоминан/i;
+
+/** Он просит ЕЁ рассказать про себя — не «вспомни мой факт». */
+const ASK_HER_ABOUT_SELF_RE =
+  /(?:а\s+)?ты\s+что\s+про\s+себя|про\s+себя\s+(?:можешь\s+)?рассказ|расскажи\s+(?:мне\s+)?про\s+себя|что\s+про\s+себя\s+можешь|а\s+ты\s+(?:кем|кто|откуда|чем)/i;
 
 const TYPE_PROBE = [
   { type: 'pet', re: /собак|кот[аеу]?\b|кошк|питомец|кличк|пёс|пес\b|хвостат/i },
@@ -200,6 +204,8 @@ function pickForgetReply() {
 function detectRecallAsk(userMessage) {
   const t = cleanUserText(userMessage);
   if (!t || t.length < 4) return null;
+  // «а ты что про себя расскажи» / «себя рассказать» ≠ запрос вспомнить его факт.
+  if (ASK_HER_ABOUT_SELF_RE.test(t)) return null;
   const probe =
     RECALL_PROBE_RE.test(t) ||
     /как\s+(?:зовут|называ)\s+(?:мою|моего|моя|мой)\b/i.test(t) ||

@@ -257,7 +257,10 @@ function parsePersonaCard(prompt) {
 
   const move = p.match(
     /жив[её]шь\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+).{0,160}?переезжаешь\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i,
-  );
+  ) ||
+    p.match(
+      /живу\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+).{0,160}?переезжаю\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i,
+    );
   if (move) {
     fromCity = move[1];
     toCity = move[2];
@@ -265,6 +268,7 @@ function parsePersonaCard(prompt) {
     // «долго жила в Москве» / «жила в X» / «ещё в Москве» / «Сейчас: Москва → …»
     const single =
       p.match(/жив[её]шь\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i) ||
+      p.match(/живу\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i) ||
       p.match(/(?:долго\s+)?жил[аеи]?\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i) ||
       p.match(/ещё\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i) ||
       p.match(/сейчас\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i) ||
@@ -275,6 +279,7 @@ function parsePersonaCard(prompt) {
     if (single) fromCity = single[1];
     const dest =
       p.match(/переезжаешь\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i) ||
+      p.match(/переезжаю\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i) ||
       p.match(/переезд\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i) ||
       p.match(/куда\s*=\s*([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i) ||
       p.match(/→\s*переезд\s+в\s+([А-ЯЁA-Za-z][\wА-Яа-яёЁ\-]+)/i) ||
@@ -288,6 +293,7 @@ function parsePersonaCard(prompt) {
     if (/^анап/i.test(s)) return 'Анапа';
     if (/^сочи/i.test(s)) return 'Сочи';
     if (/^липецк/i.test(s)) return 'Липецк';
+    if (/^гродн/i.test(s)) return 'Гродно';
     if (/^тимашевск/i.test(s)) return 'Тимашевск';
     if (/^белгород/i.test(s)) return 'Белгород';
     if (/^краснодар/i.test(s)) return 'Краснодар';
@@ -604,6 +610,25 @@ function groundReply(reply, userMessage, history, prompt) {
         `пока в ${inCityPrep(card.fromCity)}, в ${inCityAcc(card.toCity)} переезжаю)`,
         `ещё в ${inCityPrep(card.fromCity)}) в ${inCityAcc(card.toCity)} поеду`,
       ][Math.floor(Math.random() * 2)];
+    }
+  }
+
+  // 6a) «мой новый DEST» / «город за окном — DEST» пока packing (скрин Гродно/Липецк).
+  if (card.packing && card.fromCity && card.toCity) {
+    const stem = cityStem(card.toCity);
+    const newHomeClaim = new RegExp(
+      `(?:мой\\s+новый|новый\\s+город|за\\s+окном.{0,48}|город\\s+за\\s+окном.{0,32})${stem}|${stem}\\w*.{0,12}(?:мой\\s+новый|уже\\s+мой)`,
+      'i',
+    );
+    if (
+      newHomeClaim.test(text) &&
+      !/скоро|поеду|переезж|еду\s+в|собираюсь|ещё\s+не|пока\s+в/i.test(text)
+    ) {
+      return [
+        `пока в ${inCityPrep(card.fromCity)}, в ${inCityAcc(card.toCity)} скоро)`,
+        `ещё в ${inCityPrep(card.fromCity)}) ${inCityAcc(card.toCity)} жду`,
+        `в ${inCityAcc(card.toCity)} только собираюсь, пока тут)`,
+      ][Math.floor(Math.random() * 3)];
     }
   }
 

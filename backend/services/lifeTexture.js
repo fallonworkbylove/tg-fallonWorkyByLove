@@ -153,6 +153,15 @@ function buildAskHisMediaHint(accountId, userMessage, history, opts = {}) {
   if (recentBot.some((t) => ASK_HIS_MEDIA_BOT_RE.test(t))) return null;
   if (recentUser.slice(-6).some((t) => HIS_MEDIA_RE.test(t))) return null;
   if (recentUser.some((t) => MEDIA_REFUSE_RE.test(t))) return null;
+  // Он уже кидал медиа в более широком хвосте — больше не просим.
+  if (
+    hist
+      .slice(-40)
+      .filter((h) => h && h.role === 'user')
+      .some((h) => HIS_MEDIA_RE.test(String(h.content || '')))
+  ) {
+    return null;
+  }
 
   // Уже просила за «сутки» диалога (по последним ~40 репликам)
   const widerBot = hist
